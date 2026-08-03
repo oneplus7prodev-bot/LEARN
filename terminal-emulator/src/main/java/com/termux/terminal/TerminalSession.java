@@ -139,7 +139,8 @@ public final class TerminalSession extends TerminalOutput {
                         int read = termIn.read(buffer);
                         if (read == -1) return;
                         if (!mProcessToTerminalIOQueue.write(buffer, 0, read)) return;
-                        mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
+                        if (!mMainThreadHandler.hasMessages(MSG_NEW_INPUT))
+                            mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
                     }
                 } catch (Exception e) {
                     // Ignore, just shutting down.
@@ -340,6 +341,12 @@ public final class TerminalSession extends TerminalOutput {
 
         @Override
         public void handleMessage(Message msg) {
+            // The reader thread posts one message for every chunk read from the PTY. By the time
+            // the main thread handles the first message, the queue below may contain many chunks,
+            // all of which are consumed by the single read() call. Remove the now-redundant wakeup
+            // messages so they do not delay input and other UI events after a burst of output.
+            if (msg.what == MSG_NEW_INPUT) mMainThreadHandler.removeMessages(MSG_NEW_INPUT);
+
             int bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
             if (bytesRead > 0) {
                 mEmulator.append(mReceiveBuffer, bytesRead);
